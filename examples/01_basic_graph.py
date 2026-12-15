@@ -1,5 +1,6 @@
 from typing import TypedDict
 
+from langgraph.graph import END, START, StateGraph
 from typing_extensions import NotRequired
 
 
@@ -18,40 +19,57 @@ def handle_query(state: SupportState) -> dict[str, str]:
     }
 
 
+def build_graph():
+    """Construct and compile the linear ResolveAI v0.1 StateGraph."""
+    builder = StateGraph(SupportState)
+    builder.add_node("handle_query", handle_query)
+    builder.add_edge(START, "handle_query")
+    builder.add_edge("handle_query", END)
+    return builder.compile()
+
+
 if __name__ == "__main__":
-    # AC-M01-03: Construct an initial state with the required query.
-    initial_state: SupportState = {
+    # AC-M01-07: Compile the graph once for reuse.
+    graph = build_graph()
+
+    # AC-M01-08 and AC-M01-09: Invoke the graph and inspect the merged state.
+    first_input: SupportState = {"query": "Where is my order?"}
+    first_result = graph.invoke(first_input)
+
+    print("=== First Invocation ===")
+    print("Input state: ", first_input)
+    print("Final state: ", first_result)
+
+    assert first_result == {
         "query": "Where is my order?",
-    }
-    state_snapshot = dict(initial_state)
-
-    # AC-M01-04: Execute the node independently.
-    node_output = handle_query(initial_state)
-
-    print("Initial state (after node call):", initial_state)
-    print("Node partial output:            ", node_output)
-
-    assert node_output == {
         "response": "We received your query: Where is my order?",
-    }, f"Unexpected node output: {node_output}"
+    }, f"Unexpected final state: {first_result}"
 
-    # AC-M01-05: The node returns only the response field.
-    assert list(node_output) == ["response"], (
-        f"Expected partial update with only 'response', got {list(node_output)}"
+    # AC-M01-10: Repeating the same input produces the same result.
+    repeat_result = graph.invoke({"query": "Where is my order?"})
+    assert repeat_result == first_result, (
+        f"Non-deterministic output. First: {first_result}, repeat: {repeat_result}"
     )
 
-    # AC-M01-06: The original state is unchanged after processing.
-    assert initial_state == state_snapshot, (
-        f"Input state was mutated. Before: {state_snapshot}, after: {initial_state}"
-    )
+    # AC-M01-11: A different input starts an independent execution.
+    second_input: SupportState = {"query": "I want a refund."}
+    second_result = graph.invoke(second_input)
 
-    # FR-M01-07: Acknowledgements are deterministic across inputs and repeated calls.
-    assert handle_query(initial_state) == node_output
-    assert handle_query({"query": "I want a refund."}) == {
+    print("\n=== Second Invocation (Same Compiled Graph) ===")
+    print("Input state: ", second_input)
+    print("Final state: ", second_result)
+
+    assert second_result == {
+        "query": "I want a refund.",
         "response": "We received your query: I want a refund.",
-    }
-    assert handle_query({"query": "Hello"}) == {
-        "response": "We received your query: Hello",
-    }
+    }, f"Unexpected second result: {second_result}"
 
-    print("All TASK-002 standalone checks passed!")
+    # AC-M01-12: Export the compiled topology as local Mermaid text.
+    mermaid_output = graph.get_graph().draw_mermaid()
+    print("\n=== Compiled Graph Topology (Mermaid) ===")
+    print(mermaid_output)
+
+    assert "__start__ --> handle_query" in mermaid_output
+    assert "handle_query --> __end__" in mermaid_output
+
+    print("All TASK-003 graph construction, execution, and visualization checks passed!")
